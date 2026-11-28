@@ -596,7 +596,8 @@ function doGet(e) {
   template.inviteParam = (e && e.parameter && e.parameter.i) || '';
   return template.evaluate()
     .setTitle('K for Kids Books Library')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 // ─────────────────────────────────────────────
