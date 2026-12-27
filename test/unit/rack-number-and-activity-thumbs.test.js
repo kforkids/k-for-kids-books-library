@@ -191,3 +191,28 @@ describe('Book card / detail — rack number is admin-only', () => {
     expect(app.booksDiffer_([book], [{ ...book, rackNumber: 'B-1' }])).toBe(true);
   });
 });
+
+describe('Activity search highlighting', () => {
+  const thread = { bookNo: 'E0868', bookName: 'Brave Bitsy and the bear', customerName: 'Manisha Malani',
+    startEvent: 'RESERVED', startAt: '24/12/2026 08:59:02', endEvent: '', endAt: '', heldDays: null };
+
+  it('wraps matches in the title and customer name, case-insensitively', () => {
+    const app = loadIndexHtmlScript();
+    app.run("activityHighlight_ = 'br'");
+    const html = app.renderReservationRow_(thread);
+    expect(html).toContain('<mark class="search-hit">Br</mark>ave');
+    const byCustomer = app.run("activityHighlight_ = 'mani'; 0") === 0 && app.renderReservationRow_(thread);
+    expect(byCustomer).toContain('<mark class="search-hit">Mani</mark>sha');
+  });
+
+  it('adds no marks when the search is empty', () => {
+    const app = loadIndexHtmlScript();
+    expect(app.renderReservationRow_(thread)).not.toContain('<mark');
+  });
+
+  it('escapes HTML even when highlighting', () => {
+    const app = loadIndexHtmlScript();
+    app.run("activityHighlight_ = 'b'");
+    expect(app.highlightHtml_('<b>bold</b>')).toBe('&lt;<mark class="search-hit">b</mark>&gt;<mark class="search-hit">b</mark>old&lt;/<mark class="search-hit">b</mark>&gt;');
+  });
+});

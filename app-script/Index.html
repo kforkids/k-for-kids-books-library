@@ -939,6 +939,7 @@
     font-size: .74rem; font-weight: 700; white-space: nowrap;
   }
   .hover-rack { font-weight: 700; }
+  mark.search-hit { background: #ffe066; color: inherit; padding: 0 2px; border-radius: 3px; }
 
   /* ── One-shot confetti burst over a card's cover on a successful reserve ── */
   .confetti-layer {
@@ -1279,7 +1280,7 @@
       <h6><i class="bi bi-bookmark-star me-2"></i>Currently active</h6>
       <div class="d-flex gap-2 align-items-center">
         <input type="text" id="activeSearch" class="form-control form-control-sm" placeholder="Search book or customer…"
-               style="max-width:200px" oninput="renderCurrentlyActive_()">
+               style="max-width:340px;flex:1 1 220px;font-size:.95rem;padding:6px 12px" oninput="renderCurrentlyActive_()">
         <button class="btn btn-sm btn-outline-secondary" onclick="loadCurrentlyActive_()">
           <i class="bi bi-arrow-clockwise"></i>
         </button>
@@ -1307,7 +1308,7 @@
       <h6><i class="bi bi-clock-history me-2"></i>Activity log</h6>
       <div class="d-flex gap-2 align-items-center">
         <input type="text" id="activitySearch" class="form-control form-control-sm" placeholder="Search book or customer…"
-               style="max-width:200px" oninput="renderActivityLog_()">
+               style="max-width:340px;flex:1 1 220px;font-size:.95rem;padding:6px 12px" oninput="renderActivityLog_()">
         <button class="btn btn-sm btn-outline-secondary" onclick="loadActivityLog()">
           <i class="bi bi-arrow-clockwise"></i>
         </button>
@@ -4711,6 +4712,7 @@ function activityDayLabel_(dateOnly) {
 
 function renderActivityLog_() {
   const q = document.getElementById('activitySearch').value.trim().toLowerCase();
+  activityHighlight_ = q;
   const source = activityView === 'loans' ? activityLoans : activityReservations;
   const threads = source.filter(t => activityThreadMatchesSearch_(t, q));
 
@@ -4733,6 +4735,25 @@ function renderActivityLog_() {
 
 // Activity rows only carry a book number + name, so the cover and the (admin-
 // only) rack number are looked up from the already-loaded book list.
+// The text currently typed in the active search box. The row renderers wrap any
+// match of it in <mark> (set just before each render pass; '' = no highlight).
+let activityHighlight_ = '';
+
+// HTML-escaped text with every case-insensitive occurrence of the search term
+// wrapped in <mark class="search-hit">.
+function highlightHtml_(text) {
+  const raw = String(text == null ? '' : text);
+  const q = activityHighlight_;
+  if (!q) return escHtml(raw);
+  const lower = raw.toLowerCase(), needle = q.toLowerCase();
+  let out = '', i = 0, hit;
+  while ((hit = lower.indexOf(needle, i)) !== -1) {
+    out += escHtml(raw.slice(i, hit)) + '<mark class="search-hit">' + escHtml(raw.slice(hit, hit + needle.length)) + '</mark>';
+    i = hit + needle.length;
+  }
+  return out + escHtml(raw.slice(i));
+}
+
 function activityBookInfo_(bookNo) {
   return allBooks.find(b => String(b.bookNo) === String(bookNo)) || null;
 }
@@ -4752,7 +4773,7 @@ function activityBookTitleHtml_(bookName, bookNo) {
   const rack = (adminMode && book && book.rackNumber)
     ? `<span class="activity-rack"><i class="bi bi-geo-alt me-1"></i>Rack ${escHtml(book.rackNumber)}</span>`
     : '';
-  return `${escHtml(bookName || 'Unknown book')} <span class="activity-bookno">&middot; ${escHtml(bookNo)}</span>${rack}`;
+  return `${highlightHtml_(bookName || 'Unknown book')} <span class="activity-bookno">&middot; ${highlightHtml_(bookNo)}</span>${rack}`;
 }
 
 function renderReservationRow_(t) {
@@ -4761,7 +4782,7 @@ function renderReservationRow_(t) {
   const badgeLabel = outcome ? outcome.label : 'Reserved';
   const badgeClass = outcome ? outcome.badgeClass : 'reserved';
 
-  let sub = escHtml(t.customerName || 'Unknown customer') + ' &middot; reserved ' + escHtml(friendlyDateTime_(t.startAt) || '—');
+  let sub = highlightHtml_(t.customerName || 'Unknown customer') + ' &middot; reserved ' + escHtml(friendlyDateTime_(t.startAt) || '—');
   if (t.endAt) {
     sub += ' &middot; ' + (t.endEvent === 'ISSUED' ? 'issued' : 'ended') + ' ' + escHtml(friendlyDateTime_(t.endAt.split(' ')[0]));
     if (t.heldDays !== null && t.heldDays !== undefined) sub += ' &middot; held ' + t.heldDays + (t.heldDays === 1 ? ' day' : ' days');
@@ -4786,7 +4807,7 @@ function renderLoanRow_(t) {
   const badgeClass = isReturned ? 'returned' : 'issued';
   const badgeLabel = isReturned ? 'Returned' : 'Issued';
 
-  let sub = escHtml(t.customerName || 'Unknown customer') + ' &middot; issued ' + escHtml(friendlyDateTime_(t.startAt) || '—');
+  let sub = highlightHtml_(t.customerName || 'Unknown customer') + ' &middot; issued ' + escHtml(friendlyDateTime_(t.startAt) || '—');
   if (isReturned) {
     sub += ' &middot; returned ' + escHtml(friendlyDateTime_(t.endAt.split(' ')[0]));
     if (t.heldDays !== null && t.heldDays !== undefined) sub += ' &middot; kept ' + t.heldDays + (t.heldDays === 1 ? ' day' : ' days');
@@ -4830,6 +4851,7 @@ function setActiveView_(view) {
 function renderCurrentlyActive_() {
   document.getElementById('activeLoadingState').style.display = 'none';
   const q = document.getElementById('activeSearch').value.trim().toLowerCase();
+  activityHighlight_ = q;
   const wantStatus = activeView === 'issued' ? 'Issued' : 'Reserved';
   const books = allBooks
     .filter(b => b.status === wantStatus)
@@ -4852,7 +4874,7 @@ function renderCurrentlyActive_() {
 }
 
 function renderActiveReservedRow_(b) {
-  let sub = escHtml(b.reservedBy || 'Unknown customer');
+  let sub = highlightHtml_(b.reservedBy || 'Unknown customer');
   if (b.reservedAt) sub += ' &middot; reserved ' + escHtml(friendlyDateTime_(b.reservedAt));
 
   return `<div class="activity-row">
@@ -4874,7 +4896,7 @@ function renderActiveReservedRow_(b) {
 }
 
 function renderActiveIssuedRow_(b) {
-  let sub = escHtml(b.issuedTo || 'Unknown customer');
+  let sub = highlightHtml_(b.issuedTo || 'Unknown customer');
   if (b.issuedAt) sub += ' &middot; issued ' + escHtml(friendlyDateTime_(b.issuedAt));
   if (b.dueDate)  sub += ' &middot; due ' + escHtml(friendlyDateTime_(b.dueDate)) + (b.overdue ? ' <span class="text-danger fw-bold">(overdue)</span>' : '');
 
