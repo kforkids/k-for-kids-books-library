@@ -76,6 +76,12 @@ const VISIBILITY_HEADER = 'Visibility';
 // backfillBookSeries(); admins can also edit the cell directly in the sheet.
 const SERIES_HEADER = 'Series';
 
+// Physical shelf location of a book. ADMIN-ONLY: getBooks only ships it to
+// admin sessions. Optional column — add a "Rack Number" header to Books-DB
+// anywhere (e.g. right after "Book no."); columns are resolved by header name,
+// so inserting it mid-sheet is safe. If the column is absent, nothing breaks.
+const RACK_NUMBER_HEADER = 'Rack Number';
+
 // Issue tracking (linked to a customer). Add these columns to Books-DB manually.
 const ISSUED_CUSTOMER_ID_HEADER = 'Issued Customer ID';
 const ISSUED_AT_HEADER = 'Issued At';
@@ -799,6 +805,7 @@ function getBooks(filters, adminCredential, customerToken) {
     const visibilityColumn = getBookVisibilityColumn_(sheet, headerRow);
     const issueColumns = getBookIssueColumns_(sheet, headerRow);
     const seriesColumn = getBookSeriesColumn_(sheet, headerRow);
+    const rackColumn = getBookRackNumberColumn_(sheet, headerRow);
     const range    = sheet.getDataRange();
     const displayData = range.getDisplayValues();
     // Raw values for the reservation timestamps — needed so we can format them
@@ -835,6 +842,7 @@ function getBooks(filters, adminCredential, customerToken) {
       const issuedTo   = trim_(displayRow[columns.ISSUED_TO]);
       const author     = trim_(displayRow[columns.AUTHOR]);
       const series     = seriesColumn === -1 ? '' : trim_(displayRow[seriesColumn]);
+      const rackNumber = rackColumn === -1 ? '' : trim_(displayRow[rackColumn]);
       const reservationId = linkColumns.reservationId === -1 ? '' : trim_(displayRow[linkColumns.reservationId]);
       const reservedCustomerId = linkColumns.reservedCustomerId === -1 ? '' : trim_(displayRow[linkColumns.reservedCustomerId]);
       const reservedCustomerName = linkColumns.reservedCustomerName === -1 ? '' : trim_(displayRow[linkColumns.reservedCustomerName]);
@@ -901,6 +909,9 @@ function getBooks(filters, adminCredential, customerToken) {
         isMyReservation,
         // Admin-only: whether this book is hidden from end users.
         hidden: isAdmin ? hidden : false,
+        // Admin-only: shelf location. Must stay '' for everyone else — the
+        // non-admin result is cached and shared between visitors.
+        rackNumber: isAdmin ? rackNumber : '',
         // Issue tracking — admin sees full details; the borrower sees their own.
         issuedCustomerId: isAdmin ? issuedCustomerId : '',
         issuedAt: (isAdmin || isMyIssue) ? formatDateTime_(issuedAtRaw, tz) : '',
@@ -3341,6 +3352,12 @@ function isBookHidden_(value) {
 function getBookSeriesColumn_(sheet, headerRow) {
   const headerValues = sheet.getRange(headerRow + 1, 1, 1, sheet.getLastColumn()).getValues()[0];
   return getHeaderIndex_(getHeaderMap_(headerValues), SERIES_HEADER);
+}
+
+// Read the Rack Number column index (no create). -1 if the column doesn't exist.
+function getBookRackNumberColumn_(sheet, headerRow) {
+  const headerValues = sheet.getRange(headerRow + 1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  return getHeaderIndex_(getHeaderMap_(headerValues), RACK_NUMBER_HEADER);
 }
 
 // Ensure the Series column exists (create it once if missing) and return its

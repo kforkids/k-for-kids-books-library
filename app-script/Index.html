@@ -896,6 +896,49 @@
 
   .activity-row-actions { display: flex; gap: 6px; flex: none; }
   .activity-row-actions .btn { padding: 3px 9px; font-size: .72rem; }
+  /* ── Card grid: big covers so the admin can recognise a book at a glance ── */
+  #activityPanel { max-width: 1240px; }
+  #activeRows, .activity-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 16px;
+  }
+  .activity-row {
+    flex-direction: column; align-items: stretch; text-align: center;
+    gap: 10px; padding: 14px 12px; margin-bottom: 0;
+    border: 1px solid #eee;
+  }
+  .activity-dot { display: none; }  /* status is shown by the badge instead */
+  .activity-row-main { flex: none; }
+  .activity-row-title { font-size: .92rem; line-height: 1.25; }
+  .activity-row-sub { font-size: .78rem; line-height: 1.35; }
+  .activity-badge { align-self: center; margin-top: auto; font-size: .74rem; padding: 4px 12px; }
+  .activity-row-actions { justify-content: center; margin-top: auto; }
+  .activity-row-actions .btn { padding: 6px 14px; font-size: .8rem; }
+
+  /* Large book cover (3:4), centred at the top of the card. */
+  .activity-thumb {
+    width: 100%; max-width: 180px; height: auto; aspect-ratio: 3 / 4;
+    align-self: center; flex: none;
+    object-fit: cover; border-radius: 8px;
+    box-shadow: 0 3px 10px rgba(0,0,0,.28);
+    background: #f0f4f0;
+  }
+  .activity-thumb-placeholder {
+    display: flex; align-items: center; justify-content: center;
+    color: #bbb; font-size: 3rem; box-shadow: none;
+  }
+  @media (max-width: 480px) {
+    #activeRows, .activity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .activity-row { padding: 10px 8px; }
+  }
+  /* Admin-only shelf location chip, shown under the book number. */
+  .activity-rack {
+    display: inline-block; margin: 4px 0 0 0; padding: 1px 9px;
+    border-radius: 10px; background: #eef3ea; color: #2f6b3a;
+    font-size: .74rem; font-weight: 700; white-space: nowrap;
+  }
+  .hover-rack { font-weight: 700; }
 
   /* ── One-shot confetti burst over a card's cover on a successful reserve ── */
   .confetti-layer {
@@ -1955,7 +1998,7 @@ const BOOK_DIFF_FIELDS = [
   'status', 'issuedTo', 'reservedBy', 'reservedAt', 'reservationUpdatedAt',
   'reservationId', 'reservedCustomerId', 'isMyReservation', 'isMyIssue',
   'dueDate', 'overdue', 'hidden', 'imageUrl', 'bookName', 'author',
-  'category', 'language', 'ageGroup',
+  'category', 'language', 'ageGroup', 'rackNumber',
 ];
 
 // In-place Fisher–Yates shuffle.
@@ -2052,7 +2095,12 @@ function applyFilters() {
   // allBooks just changed — if the admin is looking at "Currently active" in
   // the Activity log tab, keep it in sync (e.g. right after an issue/return
   // action run from one of its own rows).
-  if (activeAdminTab === 'activity') renderCurrentlyActive_();
+  if (activeAdminTab === 'activity') {
+    renderCurrentlyActive_();
+    // The history rows pull covers / rack numbers from allBooks too, so repaint
+    // them once the books arrive (skip while empty so we don't flash "No activity").
+    if (activityReservations.length || activityLoans.length) renderActivityLog_();
+  }
 }
 
 // Dropdown change → set the filter and apply immediately (no apply button).
@@ -2248,6 +2296,7 @@ function bookCardHtml(book) {
   if (book.language) detailRows.push(`<div class="hover-facts">${escHtml(formatLanguageLabel(book.language))}</div>`);
   if (book.ageGroup) detailRows.push(`<div class="hover-facts">${escHtml(formatAgeGroup(book.ageGroup))}</div>`);
   if (adminMode)     detailRows.push(`<div class="hover-facts hover-code">${escHtml(book.bookNo)}</div>`);
+  if (adminMode && book.rackNumber) detailRows.push(`<div class="hover-facts hover-rack"><i class="bi bi-geo-alt me-1"></i>Rack ${escHtml(book.rackNumber)}</div>`);
   if (adminMode && book.issuedTo) detailRows.push(`<div class="hover-issued"><i class="bi bi-person me-1"></i>${escHtml(book.issuedTo)}</div>`);
   const hoverOverlay = `<div class="book-hover">
       ${detailRows.join('')}
@@ -2524,6 +2573,7 @@ function openBookDetail(bookNo) {
           <dt>Language</dt><dd>${escHtml(formatLanguageLabel(book.language) || '—')}</dd>
           ${book.ageGroup ? `<dt>Age group</dt><dd>${escHtml(formatAgeGroup(book.ageGroup))}</dd>` : ''}
           <dt>Book no.</dt><dd>${escHtml(book.bookNo)}</dd>
+          ${adminMode && book.rackNumber ? `<dt>Rack no.</dt><dd>${escHtml(book.rackNumber)}</dd>` : ''}
         </dl>
       </div>
     </div>
@@ -4677,8 +4727,32 @@ function renderActivityLog_() {
   const groups = groupActivityByDay_(threads);
   container.innerHTML = groups.map(g => {
     const rows = g.threads.map(t => activityView === 'loans' ? renderLoanRow_(t) : renderReservationRow_(t)).join('');
-    return `<div class="activity-group-label">${escHtml(g.label)}</div>${rows}`;
+    return `<div class="activity-group-label">${escHtml(g.label)}</div><div class="activity-grid">${rows}</div>`;
   }).join('');
+}
+
+// Activity rows only carry a book number + name, so the cover and the (admin-
+// only) rack number are looked up from the already-loaded book list.
+function activityBookInfo_(bookNo) {
+  return allBooks.find(b => String(b.bookNo) === String(bookNo)) || null;
+}
+
+function activityThumbHtml_(bookNo) {
+  const book = activityBookInfo_(bookNo);
+  if (book && book.imageUrl) {
+    return `<img src="${escAttr(book.imageUrl)}" alt="" class="activity-thumb" loading="lazy"
+      onerror="this.outerHTML='<div class=\\'activity-thumb activity-thumb-placeholder\\'><i class=\\'bi bi-book\\'></i></div>'">`;
+  }
+  return `<div class="activity-thumb activity-thumb-placeholder"><i class="bi bi-book"></i></div>`;
+}
+
+// "Book name · E0068 [Rack A3]" — rack chip only for admins, and only when set.
+function activityBookTitleHtml_(bookName, bookNo) {
+  const book = activityBookInfo_(bookNo);
+  const rack = (adminMode && book && book.rackNumber)
+    ? `<span class="activity-rack"><i class="bi bi-geo-alt me-1"></i>Rack ${escHtml(book.rackNumber)}</span>`
+    : '';
+  return `${escHtml(bookName || 'Unknown book')} <span class="activity-bookno">&middot; ${escHtml(bookNo)}</span>${rack}`;
 }
 
 function renderReservationRow_(t) {
@@ -4697,8 +4771,9 @@ function renderReservationRow_(t) {
 
   return `<div class="activity-row">
     <div class="activity-dot ${dotClass}"></div>
+    ${activityThumbHtml_(t.bookNo)}
     <div class="activity-row-main">
-      <div class="activity-row-title">${escHtml(t.bookName || 'Unknown book')} <span class="activity-bookno">&middot; ${escHtml(t.bookNo)}</span></div>
+      <div class="activity-row-title">${activityBookTitleHtml_(t.bookName, t.bookNo)}</div>
       <div class="activity-row-sub">${sub}</div>
     </div>
     <div class="activity-badge ${badgeClass}">${escHtml(badgeLabel)}</div>
@@ -4721,8 +4796,9 @@ function renderLoanRow_(t) {
 
   return `<div class="activity-row">
     <div class="activity-dot ${dotClass}"></div>
+    ${activityThumbHtml_(t.bookNo)}
     <div class="activity-row-main">
-      <div class="activity-row-title">${escHtml(t.bookName || 'Unknown book')} <span class="activity-bookno">&middot; ${escHtml(t.bookNo)}</span></div>
+      <div class="activity-row-title">${activityBookTitleHtml_(t.bookName, t.bookNo)}</div>
       <div class="activity-row-sub">${sub}</div>
     </div>
     <div class="activity-badge ${badgeClass}">${escHtml(badgeLabel)}</div>
@@ -4781,8 +4857,9 @@ function renderActiveReservedRow_(b) {
 
   return `<div class="activity-row">
     <div class="activity-dot reserved"></div>
+    ${activityThumbHtml_(b.bookNo)}
     <div class="activity-row-main">
-      <div class="activity-row-title">${escHtml(b.bookName || 'Unknown book')} <span class="activity-bookno">&middot; ${escHtml(b.bookNo)}</span></div>
+      <div class="activity-row-title">${activityBookTitleHtml_(b.bookName, b.bookNo)}</div>
       <div class="activity-row-sub">${sub}</div>
     </div>
     <div class="activity-row-actions">
@@ -4803,8 +4880,9 @@ function renderActiveIssuedRow_(b) {
 
   return `<div class="activity-row">
     <div class="activity-dot issued"></div>
+    ${activityThumbHtml_(b.bookNo)}
     <div class="activity-row-main">
-      <div class="activity-row-title">${escHtml(b.bookName || 'Unknown book')} <span class="activity-bookno">&middot; ${escHtml(b.bookNo)}</span></div>
+      <div class="activity-row-title">${activityBookTitleHtml_(b.bookName, b.bookNo)}</div>
       <div class="activity-row-sub">${sub}</div>
     </div>
     <div class="activity-row-actions">
